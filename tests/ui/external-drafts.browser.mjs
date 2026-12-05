@@ -33,9 +33,17 @@ for(const kind of ['single workout','six-week hybrid'])test(`390px durable inbox
     await page.goto(base);await page.getByRole('button',{name:'Paste from ChatGPT',exact:true}).click();
     await page.getByLabel('Versioned workout JSON').waitFor();
     assert.equal(await page.getByRole('button',{name:'Paste from ChatGPT',exact:true}).getAttribute('aria-expanded'),'true');
-    const json=await readFile(new URL('../../docs/examples/chatgpt-hybrid-6-week-v1.json',import.meta.url),'utf8');
-    await page.getByLabel('Versioned workout JSON').fill(json);await page.getByRole('button',{name:'Check JSON',exact:true}).click();
-    await page.getByText(/Structure is valid:.*6 weeks/).waitFor();await page.getByRole('button',{name:'Open in AI Draft Review',exact:true}).click();
+    const imported=JSON.parse(await readFile(new URL('../../docs/examples/chatgpt-hybrid-6-week-v1.json',import.meta.url),'utf8'));
+    if(kind==='six-week hybrid')for(const week of imported.draft.program.plan)for(const session of week.sessions)for(const exercise of session.exercises)if(exercise.exerciseName==='Bench Press')exercise.exerciseName='Coach Flat Bench';
+    await page.getByLabel('Versioned workout JSON').fill(JSON.stringify(imported));await page.getByRole('button',{name:'Check JSON',exact:true}).click();
+    await page.getByText(/Structure is valid:.*6 weeks/).waitFor();
+    if(kind==='six-week hybrid'){
+      await page.getByText(/Coach Flat Bench · used 6 times/).waitFor();
+      assert.equal(await page.getByLabel('Map Coach Flat Bench to exercise').count(),1,'repeat exercise is resolved once');
+      await page.getByLabel('Map Coach Flat Bench to exercise').selectOption('bench');
+      assert.equal(await page.getByRole('button',{name:'Open in AI Draft Review',exact:true}).isDisabled(),false);
+    }
+    await page.getByRole('button',{name:'Open in AI Draft Review',exact:true}).click();
   }
   const review=page.locator('.draft-inbox .ai-review');
   await review.getByRole('heading',{name:'AI Draft Review',exact:true}).waitFor();
@@ -68,6 +76,7 @@ for(const kind of ['single workout','six-week hybrid'])test(`390px durable inbox
   if(kind==='six-week hybrid'){
     assert.equal(saved[0].plan.length,6);
     const sessions=saved[0].plan.flatMap(w=>w.sessions);assert.ok(sessions.some(s=>s.blocks.some(b=>b.superset)));assert.ok(sessions.some(s=>s.exercises.some(e=>e.setBlocks?.length>1)));assert.ok(sessions.some(s=>s.exercises.some(e=>e.intervals)));assert.ok(sessions.some(s=>s.blocks.some(b=>b.type==='Metcon')));
+    const mappedBench=sessions.map(s=>s.exercises.find(e=>e.exerciseName==='Bench Press')).filter(Boolean);assert.equal(mappedBench.length,6);assert.ok(mappedBench.every(e=>e.exerciseId==='bench'&&e.sets===5&&e.reps===5),'one selection maps all repeated exercises and keeps their prescriptions');
   }
   for(const field of ['assignments','logs','strengthPRs','strengthGoals'])assert.deepEqual(after[field],before[field]);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

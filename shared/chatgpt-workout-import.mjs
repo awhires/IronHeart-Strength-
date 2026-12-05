@@ -16,6 +16,23 @@ Return the complete requested program, preserve all coach instructions and progr
 
 const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const normalizedName=value=>String(value||'').trim().replace(/\s+/g,' ').toLocaleLowerCase('en-US');
+const abbreviations=new Map([['db','dumbbell'],['bb','barbell'],['kb','kettlebell']]);
+const nameTokens=value=>String(value||'').toLocaleLowerCase('en-US')
+  .replace(/['’]s\b/g,'')
+  .replace(/['’]/g,'')
+  .replace(/[-‐‑‒–—]/g,' ')
+  .replace(/[^\p{L}\p{N}]+/gu,' ')
+  .trim().split(/\s+/).filter(Boolean)
+  .flatMap(token=>abbreviations.has(token)?[abbreviations.get(token)]:[token])
+  .map(token=>token.length>4&&token.endsWith('ies')?`${token.slice(0,-3)}y`:token.length>3&&/(?:s|x|z|ch|sh)es$/.test(token)?token.slice(0,-2):token.length>2&&token.endsWith('s')&&!/(?:ss|us|is)$/.test(token)?token.slice(0,-1):token);
+const normalizedExerciseName=value=>nameTokens(value).sort().join(' ');
+const exerciseKey=(name,type)=>`${type||''}|${normalizedExerciseName(name)}`;
+const knownAliases=[
+  ['deadlift',['Conventional Deadlift']],
+  ['push up',['Standard Push-up']],
+  ['farmer carry',['Farmer Carry — Dumbbell','Farmer Carry — Kettlebell']],
+  ['suitcase carry',['Suitcase Carry — Dumbbell','Suitcase Carry — Kettlebell']]
+].reduce((aliases,[name,targets])=>aliases.set(normalizedExerciseName(name),targets),new Map());
 const pointerEscape=value=>String(value).replaceAll('~','~0').replaceAll('/','~1');
 const pointerParts=path=>path.split('/').slice(1).map(part=>part.replaceAll('~1','/').replaceAll('~0','~'));
 
@@ -24,17 +41,27 @@ function mapTargets(draft,library){
   const visit=(target,path,typeHint=null)=>{
     if(!isRecord(target)||typeof target.exerciseName!=='string')return;
     const byId=library.find(item=>item.id===target.exerciseId);
-    if(byId&&normalizedName(byId.name)===normalizedName(target.exerciseName))return;
     const expectedType=target.trackingType||typeHint;
-    const candidates=library.filter(item=>(!expectedType||trackingProfile(item)===expectedType)&&normalizedName(item.name)===normalizedName(target.exerciseName));
+    const allowed=library.filter(item=>!expectedType||trackingProfile(item)===expectedType);
+    if(byId&&allowed.some(item=>item.id===byId.id)&&normalizedName(byId.name)===normalizedName(target.exerciseName))return;
+    const exact=allowed.filter(item=>normalizedName(item.name)===normalizedName(target.exerciseName));
+    const normalized=allowed.filter(item=>normalizedExerciseName(item.name)===normalizedExerciseName(target.exerciseName));
+    const aliasNames=knownAliases.get(normalizedExerciseName(target.exerciseName))||[];
+    let aliases=allowed.filter(item=>aliasNames.some(alias=>normalizedExerciseName(item.name)===normalizedExerciseName(alias)));
+    // A generic "deadlift" is conventional only when the current coach library
+    // has no competing deadlift variants. Never choose among sumo/trap-bar/RDL.
+    if(normalizedExerciseName(target.exerciseName)==='deadlift'&&allowed.filter(item=>normalizedExerciseName(item.name).split(' ').includes('deadlift')).length!==1)aliases=[];
+    const candidates=exact.length?exact:normalized.length?normalized:aliases;
+    const matchLevel=exact.length?'exact':normalized.length?'normalized':aliases.length?'alias':null;
+    if(byId&&candidates.length===1&&candidates[0].id===byId.id)return;
     if(candidates.length===1){
       const originalName=target.exerciseName;
       const choice=candidates[0];target.exerciseId=choice.id;target.exerciseName=choice.name;
-      matched.push({path,from:originalName===choice.name?null:originalName,to:choice.name,exerciseId:choice.id});
+      matched.push({path,from:originalName===choice.name?null:originalName,to:choice.name,exerciseId:choice.id,matchLevel});
       return;
     }
     target.exerciseId=null;
-    unresolved.push({path,exerciseName:target.exerciseName,type:expectedType||null,candidates:candidates.length?candidates:library.filter(item=>!expectedType||trackingProfile(item)===expectedType).map(item=>({id:item.id,name:item.name}))});
+    unresolved.push({path,exerciseName:target.exerciseName,type:expectedType||null,key:exerciseKey(target.exerciseName,expectedType),candidates:candidates.length?candidates.map(({id,name})=>({id,name})):allowed.map(({id,name})=>({id,name}))});
   };
   for(const [wi,week] of (draft.program?.plan||[]).entries())for(const [si,session] of (week.sessions||[]).entries()){
     for(const [ei,exercise] of (session.exercises||[]).entries()){
@@ -49,12 +76,22 @@ function mapTargets(draft,library){
       }
     }
   }
-  return {matched,unresolved};
+  const groups=new Map();
+  for(const item of unresolved){
+    const prior=groups.get(item.key);
+    if(prior)prior.paths.push(item.path);
+    else groups.set(item.key,{...item,paths:[item.path]});
+  }
+  return {matched,unresolved:[...groups.values()]};
 }
 
-export function applyWorkoutImportMappings(draft,mappings,library=[]){
+export function applyWorkoutImportMappings(draft,mappings,library=[],unresolved=[]){
   const next=structuredClone(draft);
-  for(const [path,exerciseId] of Object.entries(mappings||{})){
+  const entries=Object.entries(mappings||{}).flatMap(([key,exerciseId])=>{
+    const group=unresolved.find(item=>item.key===key||item.path===key);
+    return (group?.paths||[key]).map(path=>[path,exerciseId]);
+  });
+  for(const [path,exerciseId] of entries){
     const target=pointerParts(path).reduce((value,key)=>value?.[key],next);
     if(!isRecord(target)||typeof target.exerciseName!=='string')throw new Error(`Invalid exercise mapping path: ${path}`);
     if(!exerciseId)continue;

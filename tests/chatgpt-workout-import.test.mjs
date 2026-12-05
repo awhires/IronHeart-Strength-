@@ -18,6 +18,10 @@ function hybrid(weeks=6){
  ]}));
  return draft;
 }
+function firstExerciseAs(draft,name,id=null){
+ const target=draft.program.plan[0].sessions[0].exercises[0];target.exerciseName=name;target.exerciseId=id;
+ return target;
+}
 
 test('versioned import accepts complete six-week hybrid with grouped sets, superset, interval recovery and assessment pace',()=>{
  const before=hybrid(),result=parseChatGPTWorkoutImport(envelope(before),library);
@@ -41,6 +45,71 @@ test('unknown library exercises remain explicit and can only be mapped by coach 
  const path='/program/plan/0/sessions/0/exercises/0',mapped=applyWorkoutImportMappings(parsed.draft,{[path]:'bench'},library);
  assert.equal(mapped.program.plan[0].sessions[0].exercises[0].exerciseName,'Bench Press');
  const validation=validateMappedWorkoutImport(mapped,library);assert.equal(validation.counts.error,0,JSON.stringify(validation.findings));
+});
+test('normalizes abbreviations, punctuation, hyphenation and singular/plural without changing the movement',()=>{
+ const cases=[
+  ['DB Bench Press','db-bench','Dumbbell Bench Press','normalized'],
+  ['Bench-Press, DB','db-bench','Dumbbell Bench Press','normalized'],
+  ['Pull-ups','pullup','Pull-up','normalized'],
+  ['Push-ups','pushup-standard','Standard Push-up','alias']
+ ];
+ for(const [input,id,name,level] of cases){
+  const draft=hybrid(1);firstExerciseAs(draft,input);
+  const parsed=parseChatGPTWorkoutImport(envelope(draft),library.filter(item=>item.id===id));
+  const result=parsed.draft.program.plan[0].sessions[0].exercises[0];
+  assert.equal(result.exerciseId,id,input);assert.equal(result.exerciseName,name,input);
+  assert.equal(parsed.matched.find(item=>item.path.endsWith('/exercises/0')).matchLevel,level,input);
+ }
+ const custom={id:'coach-bb-bench',name:'Barbell Bench Press',region:'Upper body',equipment:'Barbell',pattern:'Push',cues:'Custom coach exercise.',video:''};
+ const bb=hybrid(1);firstExerciseAs(bb,'BB Bench Press');
+ const result=parseChatGPTWorkoutImport(envelope(bb),[custom]);
+ assert.equal(result.draft.program.plan[0].sessions[0].exercises[0].exerciseId,custom.id);
+ assert.equal(result.draft.program.plan[0].sessions[0].exercises[0].exerciseName,custom.name);
+ const kb={id:'coach-kb-squat',name:'Kettlebell Goblet Squat',region:'Lower body',equipment:'Kettlebell',pattern:'Squat',cues:'Custom.',video:''};
+ const kbDraft=hybrid(1);firstExerciseAs(kbDraft,'KB Goblet Squats');
+ const kbResult=parseChatGPTWorkoutImport(envelope(kbDraft),[kb]);
+ assert.equal(kbResult.draft.program.plan[0].sessions[0].exercises[0].exerciseId,kb.id);
+ const farmer={id:'coach-farmer-carry',name:'Farmer Carry',region:'Core',equipment:'Bodyweight',pattern:'Carry',cues:'Custom.',video:''};
+ const farmerDraft=hybrid(1);firstExerciseAs(farmerDraft,"Farmer's Carry");
+ const farmerResult=parseChatGPTWorkoutImport(envelope(farmerDraft),[farmer]);
+ assert.equal(farmerResult.draft.program.plan[0].sessions[0].exercises[0].exerciseId,farmer.id);
+});
+test('Zercher lunge variants map only to the custom Zercher movement and never a regular lunge',()=>{
+ const zercher={id:'coach-zercher-lunge',name:'Zercher Lunge',region:'Lower body',equipment:'Barbell',pattern:'Lunge',cues:'Custom.',video:''};
+ const draft=hybrid(1),target=firstExerciseAs(draft,'Zercher Lunges');target.sets=4;target.reps=6;target.load=135;
+ const parsed=parseChatGPTWorkoutImport(envelope(draft),[...library,zercher]);
+ const matched=parsed.draft.program.plan[0].sessions[0].exercises[0];
+ assert.equal(matched.exerciseId,zercher.id);assert.equal(matched.exerciseName,zercher.name);
+ assert.deepEqual([matched.sets,matched.reps,matched.load],[4,6,135]);
+ const withoutCustom=parseChatGPTWorkoutImport(envelope(draft),library);
+ assert.equal(withoutCustom.draft.program.plan[0].sessions[0].exercises[0].exerciseId,null);
+ assert.ok(withoutCustom.unresolved[0].candidates.some(item=>item.id==='lunge'));
+});
+test('generic Deadlift maps to Conventional Deadlift only when the supplied library makes it unambiguous',()=>{
+ const draft=hybrid(1);firstExerciseAs(draft,'Deadlift');
+ const conventional=library.find(item=>item.id==='deadlift');
+ const unambiguous=parseChatGPTWorkoutImport(envelope(draft),[conventional]);
+ assert.equal(unambiguous.draft.program.plan[0].sessions[0].exercises[0].exerciseId,'deadlift');
+ assert.equal(unambiguous.matched[0].matchLevel,'alias');
+ const ambiguous=parseChatGPTWorkoutImport(envelope(draft),library);
+ assert.equal(ambiguous.draft.program.plan[0].sessions[0].exercises[0].exerciseId,null);
+ assert.equal(ambiguous.unresolved.length,1);
+});
+test('four-week repeated unknown name asks once and applies the coach mapping without changing prescriptions',()=>{
+ const draft=hybrid(4),custom={id:'coach-custom-press',name:'Coach Custom Press',region:'Upper body',equipment:'Machine',pattern:'Push',cues:'Custom.',video:''};
+ for(const week of draft.program.plan){const item=week.sessions[0].exercises[0];item.exerciseId=null;item.exerciseName='My Custom Press';item.sets=week.week+2;item.reps=5;item.load=100+week.week;item.notes=`Week ${week.week} notes`;}
+ const parsed=parseChatGPTWorkoutImport(envelope(draft),[...library,custom]);
+ assert.equal(parsed.unresolved.length,1);assert.equal(parsed.unresolved[0].paths.length,4);
+ const mapped=applyWorkoutImportMappings(parsed.draft,{[parsed.unresolved[0].key]:custom.id},[...library,custom],parsed.unresolved);
+ for(const week of mapped.program.plan){const item=week.sessions[0].exercises[0];assert.equal(item.exerciseId,custom.id);assert.equal(item.exerciseName,custom.name);assert.equal(item.sets,week.week+2);assert.equal(item.reps,5);assert.equal(item.load,100+week.week);assert.equal(item.notes,`Week ${week.week} notes`);}
+});
+test('ambiguous library names require manual confirmation rather than selecting equipment or variation silently',()=>{
+ const draft=hybrid(1);firstExerciseAs(draft,'Suitcase Carries');
+ const parsed=parseChatGPTWorkoutImport(envelope(draft),library);
+ assert.equal(parsed.unresolved.length,1);assert.equal(parsed.unresolved[0].candidates.length,2);
+ const selected=parsed.unresolved[0].candidates.find(item=>item.id==='suitcase-kb');
+ const mapped=applyWorkoutImportMappings(parsed.draft,{[parsed.unresolved[0].key]:selected.id},library,parsed.unresolved);
+ assert.equal(mapped.program.plan[0].sessions[0].exercises[0].exerciseId,'suitcase-kb');
 });
 test('invalid blocks remain visible as validation errors and are not silently repaired',()=>{
  const draft=hybrid(1);draft.program.plan[0].sessions[0].blocks[0].exerciseIndexes=[0];

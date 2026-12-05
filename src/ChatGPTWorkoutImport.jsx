@@ -7,10 +7,10 @@ export default function ChatGPTWorkoutImport({exercises,onImported,persist=false
   const [open,setOpen]=useState(false),[text,setText]=useState(''),[checked,setChecked]=useState(null),[mapping,setMapping]=useState({}),[error,setError]=useState(''),[copied,setCopied]=useState(false);
   const [submitting,setSubmitting]=useState(false),submissionKey=useRef(null);
   useEffect(()=>{if(openRequest)setOpen(true);},[openRequest]);
-  const inspect=()=>{setError('');try{const result=parseChatGPTWorkoutImport(text,exercises);setChecked(result);setMapping(Object.fromEntries(result.unresolved.map(item=>[item.path,''])));}catch(e){setChecked(null);setError(e.message);}};
-  const mappedDraft=checked?applyWorkoutImportMappings(checked.draft,mapping,exercises):null;
+  const inspect=()=>{setError('');try{const result=parseChatGPTWorkoutImport(text,exercises);setChecked(result);setMapping(Object.fromEntries(result.unresolved.map(item=>[item.key,''])));}catch(e){setChecked(null);setError(e.message);}};
+  const mappedDraft=checked?applyWorkoutImportMappings(checked.draft,mapping,exercises,checked.unresolved):null;
   const validation=checked?validateMappedWorkoutImport(mappedDraft,exercises):null;
-  const canImport=!!checked&&!checked.unresolved.some(item=>!mapping[item.path])&&!error;
+  const canImport=!!checked&&!checked.unresolved.some(item=>!mapping[item.key])&&!error;
   const importDraft=async()=>{
     if(!canImport||submitting)return;
     setSubmitting(true);
@@ -30,8 +30,8 @@ export default function ChatGPTWorkoutImport({exercises,onImported,persist=false
       {error&&<p className="error" role="alert">{error}</p>}
       {checked&&<div className="chatgpt-import-check" role="status">
         <strong>Structure is valid: {checked.draft.program.name} · {checked.draft.program.weeks} weeks · {checked.draft.program.plan.length} weeks provided</strong>
-        {checked.matched.length>0&&<div className="chatgpt-import-matches"><p>Exact exercise-library matches:</p><ul>{checked.matched.map(item=><li key={item.path}>{item.from?`${item.from} → `:''}{item.to}</li>)}</ul></div>}
-        {checked.unresolved.length>0&&<div className="chatgpt-import-unmatched"><p><TriangleAlert size={15}/>Choose a library match for each unmatched exercise before importing. Nothing is silently substituted.</p>{checked.unresolved.map(item=><label className="field" key={item.path}><span>{item.exerciseName} · {item.path}</span><select aria-label={`Map ${item.exerciseName} to exercise`} value={mapping[item.path]||''} onChange={e=>setMapping(value=>({...value,[item.path]:e.target.value}))}><option value="">Choose a library match…</option>{item.candidates.map(exercise=><option value={exercise.id} key={exercise.id}>{exercise.name}</option>)}</select>{!item.candidates.length&&<small>No matching library item is available. Add the exercise to the library or correct the JSON, then check it again.</small>}</label>)}</div>}
+        {checked.matched.length>0&&<div className="chatgpt-import-matches"><p>Recognized exercise-library matches:</p><ul>{checked.matched.map(item=><li key={item.path}>{item.from?`${item.from} → `:''}{item.to} <small>({item.matchLevel})</small></li>)}</ul></div>}
+        {checked.unresolved.length>0&&<div className="chatgpt-import-unmatched"><p><TriangleAlert size={15}/>Choose a library match for each unmatched exercise name. One choice applies to every occurrence in this program; nothing is silently substituted.</p>{checked.unresolved.map(item=><label className="field" key={item.key}><span>{item.exerciseName}{item.paths.length>1?` · used ${item.paths.length} times`:''} · {item.path}</span><select aria-label={`Map ${item.exerciseName} to exercise`} value={mapping[item.key]||''} onChange={e=>setMapping(value=>({...value,[item.key]:e.target.value}))}><option value="">Choose a library match…</option>{item.candidates.map(exercise=><option value={exercise.id} key={exercise.id}>{exercise.name}</option>)}</select>{!item.candidates.length&&<small>No matching library item is available. Add the exercise to the library or correct the JSON, then check it again.</small>}</label>)}</div>}
         {!!validation?.findings.length&&<details className="chatgpt-import-findings"><summary>{validation.counts.error} errors · {validation.counts.warning} warnings · {validation.counts.info} info. These will remain visible in Draft Review.</summary><ul>{validation.findings.slice(0,12).map((finding,index)=><li key={`${finding.code}-${finding.path}-${index}`}><strong>{finding.severity}</strong> · <code>{finding.path||'/'}</code> · {finding.message}</li>)}</ul></details>}
         <div className="row"><button type="button" className="btn" disabled={!canImport||submitting} onClick={importDraft}><Import size={16}/>Open in AI Draft Review</button><small>Import never approves, assigns, or replaces a program.</small></div>
       </div>}
