@@ -1,0 +1,7 @@
+@media(max-width:900px){
+ input,textarea,select{scroll-margin-block:80px calc(24px + var(--keyboard-inset,0px))}
+ .keyboard-open .athlete-bottom-nav{visibility:hidden}
+ .keyboard-open main{padding-bottom:calc(100px + var(--keyboard-inset,0px))}
+ dialog{overflow-y:auto;overscroll-behavior:contain;max-height:calc(100dvh - 16px - var(--keyboard-inset,0px))}
+ dialog .dialog-body{padding-bottom:calc(18px + var(--keyboard-inset,0px))}
+}

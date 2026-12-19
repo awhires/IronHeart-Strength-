@@ -1,0 +1,11 @@
+.workout-history{display:grid;gap:12px;min-width:0}
+.history-filters{display:grid;gap:10px}
+.history-filters .field{margin:0;min-width:0}
+.history-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.history-filter-grid input{width:100%;min-width:0}
+.history-month summary{cursor:pointer;font-weight:650;padding:4px 0;color:#f1f2f4}
+.history-month summary small{font-weight:400;color:#aab1ba;margin-left:8px}
+.history-month .history-row{width:100%;text-align:left}
+.history-month .history-row>div:nth-child(2){flex:1;min-width:0}
+.history-month .history-row>span{font-size:11px;color:#c1c7ce}
+@media(max-width:600px){.history-filters,.history-month{padding:13px}.history-month .history-row{gap:7px}.history-month .history-row>span{font-size:10px}}

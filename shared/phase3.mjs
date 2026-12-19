@@ -5,6 +5,7 @@ import {workoutDate} from './volume-stats.mjs';
 import {scoreText} from './workout-blocks.mjs';
 import {initialCardioActuals} from './cardio-logging.mjs';
 import {localDateString} from './workout-tracker.mjs';
+import {mentionedExercises,normalizedExerciseName} from './exercise-name.mjs';
 
 const dayKey=(value,timeZone='UTC')=>{
   if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
@@ -20,6 +21,17 @@ const moveDate=(value,days)=>{const date=new Date(`${value}T12:00:00Z`);date.set
 
 function dateWindow(question,timeZone,now){
   const q=norm(question),today=dayKey(now,validZone(timeZone));
+  const rolling=q.match(/\b(?:past|last|previous)\s+(\d+)\s+(days?|weeks?|months?|years?)\b/);
+  if(rolling){
+    const count=Number(rolling[1]),unit=rolling[2],start=new Date(today+'T12:00:00Z');
+    // Bound calendar arithmetic to the supported four-digit date range.
+    const years=Number(today.slice(0,4))-1;
+    const limit=unit.startsWith('year')?years:unit.startsWith('month')?years*12:unit.startsWith('week')?years*52:years*365;
+    if(!Number.isSafeInteger(count)||count>limit)return {start:'0001-01-01',end:moveDate(today,1),label:rolling[0]};
+    if(unit.startsWith('day')||unit.startsWith('week'))start.setUTCDate(start.getUTCDate()-count*(unit.startsWith('week')?7:1));
+    else{const day=start.getUTCDate();start.setUTCDate(1);start.setUTCMonth(start.getUTCMonth()-count*(unit.startsWith('year')?12:1));const endMonth=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();start.setUTCDate(Math.min(day,endMonth));}
+    return {start:dateKey(start),end:moveDate(today,1),label:rolling[0]};
+  }
   const range=String(question).match(/\b(?:between|from)\s+(\d{4}-\d{2}-\d{2})\s+(?:and|to|through)\s+(\d{4}-\d{2}-\d{2})\b/i);
   if(range&&range[1]<=range[2])return {start:range[1],end:moveDate(range[2],1),label:`${range[1]} through ${range[2]}`};
   const onDate=String(question).match(/\bon\s+(\d{4}-\d{2}-\d{2})\b/i);
@@ -33,6 +45,8 @@ function dateWindow(question,timeZone,now){
 }
 
 function findExercise(question,library){
+  const named=mentionedExercises(question,library);
+  if(named.length)return named[0];
   const q=norm(question),qWords=new Set(q.split(' '));
   return library.map(exercise=>{
     const name=norm(exercise.name),words=name.split(' '),matched=words.filter(word=>qWords.has(word)).length;
@@ -136,12 +150,34 @@ export function benchmarkDefinitions(programs=[],assignments=[]){
 }
 
 function evidenceFromQuestion(question,logs,library,timeZone,now,assignments=[]){
-  const q=norm(question),zone=validZone(timeZone),owned=logs.filter(l=>l.status!=='skipped').slice(-500),evidence=[];
+  const q=norm(question),zone=validZone(timeZone),owned=logs.filter(l=>l.status!=='skipped'),evidence=[];
   const dateRange=dateWindow(question,zone,now),allDated=owned.map(l=>({log:l,date:dayKey(dateFor(l),zone)})).sort((a,b)=>a.date.localeCompare(b.date)||String(a.log.createdAt||a.log.id).localeCompare(String(b.log.createdAt||b.log.id)));
   const dated=dateRange?allDated.filter(x=>x.date>=dateRange.start&&x.date<dateRange.end):allDated;
   const exercise=findExercise(question,library),repCount=exactRepCount(question),distance=requestedDistance(question);
   const noMatch=(details={})=>evidence.push({id:'no-match',kind:'insufficient_data',message:details.message||'I could not find a matching completed result in saved actual workout history, so I cannot give a reliable number yet.',...details});
-  if(/focus|together|strength and endurance|what areas/.test(q)){
+  const explicit=mentionedExercises(question,library);
+  const family=q.match(/\b(squats?|lunges?|deadlifts?|presses|rows?|pull ups?|push ups?)\b/);
+  const named=explicit.length?explicit:family?library.filter(e=>(' '+normalizedExerciseName(e.name)+' ').includes(' '+normalizedExerciseName(family[1])+' ')):[];
+  const historyQuery=(/\b(?:workouts?|sessions?|history|logged|trained|performed)\b/.test(q)&&/\b(?:all|show|list|which|what|find|history|workouts|sessions)\b/.test(q)||named.length>0&&/\b(?:show|list|find)\b/.test(q))&&! /\b(?:heaviest|fastest|longest|best|volume|benchmark|assessment|repeat|focus|frequency|how often|how many|last week|last workout|latest|most recent|progress|trend|changed)\b/.test(q);
+  const generalHistory=/\b(?:workout history|training history|(?:all|my|saved|completed) (?:workouts|sessions)|(?:show|list) (?:workouts|sessions))\b/.test(q);
+  if(historyQuery&&(named.length||generalHistory)){
+    const ids=new Set(named.map(e=>e.id));
+    const sessions=dated.flatMap(({log,date})=>{
+      if(log.status&&log.status!=='completed')return [];
+      const exercises=(log.exercises||[]).filter(e=>e.status!=='skipped'&&(!ids.size||ids.has(e.exerciseId))).flatMap(e=>{
+        const sets=(e.sets||[]).filter(s=>s.completed!==false).map(s=>({reps:s.reps,load:s.load,loadUnit:s.loadUnit||'lbs',rpe:s.rpe,durationSeconds:s.durationSeconds,distance:s.distance,distanceUnit:s.distanceUnit,paceSeconds:s.paceSeconds}));
+        const intervals=(e.intervals||[]).map(b=>({rounds:b.rounds,work:b.work,segments:b.segments,recovery:b.recovery}));
+        return sets.length?[{exercise:library.find(x=>x.id===e.exerciseId)?.name||e.exerciseId,exerciseId:e.exerciseId,sets,...(intervals.length?{intervals}:{})}]:[];
+      });
+      if(!exercises.length&&ids.size)return [];
+      const metcons=(log.blockResults||[]).filter(r=>r.status!=='skipped').map(r=>({name:r.metcon?.name,score:r.score}));
+      return exercises.length||metcons.length?[{id:log.id,date,name:log.sessionName,source:log.source==='tracker'?'journal':'assigned',exercises,metcons}]:[];
+    });
+    if(sessions.length)evidence.push({id:'workout-history',kind:'sessions',sessions,dateRange});
+    else noMatch({message:'No matching completed workout results were found in your saved assigned or journal history'+(dateRange?` for ${dateRange.label}`:'')+'.',dateRange});
+  } else if(historyQuery&&!named.length&&!generalHistory){
+    noMatch({message:'I could not match the requested exercise to the library. Try its saved exercise name.'});
+  } else if(/focus|together|strength and endurance|what areas/.test(q)){
     const today=dayKey(now,zone),cutoffDate=new Date(`${today}T12:00:00Z`);cutoffDate.setUTCDate(cutoffDate.getUTCDate()-42);const cutoff=cutoffDate.toISOString().slice(0,10),recent=dated.filter(x=>x.date>=cutoff),strength=recent.flatMap(({log})=>(log.exercises||[]).filter(e=>e.status!=='skipped'&&trackingProfile(library.find(v=>v.id===e.exerciseId))==='strength').flatMap(e=>(e.sets||[]).filter(s=>s.completed!==false&&s.reps>0))),endurance=recent.flatMap(({log})=>(log.exercises||[]).filter(e=>e.status!=='skipped'&&trackingProfile(library.find(v=>v.id===e.exerciseId))!=='strength').flatMap(e=>(e.sets||[]).filter(s=>s.completed!==false&&(s.distance!=null||s.durationSeconds!=null))));
     evidence.push({id:'training-focus',kind:'training_summary',period:{start:cutoff,end:today},sessions:recent.length,strengthSets:strength.length,enduranceRecords:endurance.length,skippedSessions:dated.filter(({log,date})=>date>=cutoff&&log.status==='skipped').length,source:'saved actual workout records only'});
   } else if(/repeat|previous program|program attempt|last program/.test(q)&&assignments.length){
@@ -194,13 +230,14 @@ function evidenceFromQuestion(question,logs,library,timeZone,now,assignments=[])
     }
   }
   if(!evidence.length)noMatch();
-  const deterministic=!!(exercise&&(repCount!==null||runningProgressQuestion(q)||/\b(?:heaviest|heavy|highest|best|fastest|longest|last|latest|recent|recorded|what weight|what load|what reps|how much|how many reps|time changed|performance changed|trend|progress|getting better|getting faster|how has my)\b/.test(q)));
+  const deterministic=evidence.some(e=>e.id==='workout-history')||historyQuery&&evidence.some(e=>e.kind==='insufficient_data')||!!(exercise&&(repCount!==null||runningProgressQuestion(q)||/\b(?:heaviest|heavy|highest|best|fastest|longest|last|latest|recent|recorded|what weight|what load|what reps|how much|how many reps|time changed|performance changed|trend|progress|getting better|getting faster|how has my)\b/.test(q)));
   return {evidence,athleteTimezone:zone,deterministic};
 }
 
 export function answerFromEvidence(question,evidence){
   const row=evidence.find(x=>x.kind!=='insufficient_data');
   if(!row)return evidence.find(x=>x.kind==='insufficient_data')?.message||'I could not find a matching completed result in your saved training history, so I cannot give a reliable number yet.';
+  if(row.id==='workout-history')return row.sessions.map(s=>`${s.date} · ${s.name} (${s.source}): ${[...s.exercises.map(e=>`${e.exercise}: ${e.sets.map(v=>[v.load!=null?`${v.load} ${v.loadUnit}`:null,v.reps!=null?`${v.reps} reps`:null,v.distance!=null?`${v.distance} ${v.distanceUnit||''}`:null,v.durationSeconds!=null?`${v.durationSeconds} seconds`:null,v.paceSeconds!=null?`pace ${v.paceSeconds} s`:null].filter(Boolean).join(' × ')||'Recorded set').join(', ')}`),...s.metcons.map(m=>`${m.name}: ${scoreText(m.score||{})}`)].join(' | ')}`).join('\n');
   if(row.id==='best-actual-load')return `${row.requestedRepCount?`Your heaviest recorded ${row.requestedRepCount}-rep ${row.exercise} set was`:`Your heaviest recorded ${row.exercise} set was`} ${row.actualLoad} ${row.loadUnit} for ${row.reps} reps on ${row.date} (${row.workout}). This is an actual lifted load, not an estimated 1RM.`;
   if(row.id==='fastest-run'){const time=`${Math.floor(row.seconds/60)}:${String(row.seconds%60).padStart(2,'0')}`;return row.metric==='pace'?`Your fastest normalized running pace was ${time} per mile on ${row.date} (${row.workout}, ${round(row.meters/1609.344,2)} miles).`:`Your fastest matching recorded ${row.exercise||'run'} was ${time} over ${row.requestedDistance||`${round(row.meters/1609.344,2)} miles`} on ${row.date} (${row.workout}).`;}
   if(row.id==='longest-run')return `Your longest recorded run was ${round(row.meters/1609.344,2)} miles on ${row.date} (${row.workout}${row.exerciseName?`, ${row.exerciseName}`:''}).${row.distanceDerived?' Distance was calculated from your logged work-interval times and actual paces.':''}`;
