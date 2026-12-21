@@ -1,13 +1,16 @@
 import React,{useState,useEffect} from 'react';
+import {useSavedViewState} from './useBackNavigation.jsx';
 import {strengthMonthWindow,strengthWindowPoints} from '../shared/strength-chart-window.mjs';
 import {strengthProgress,strengthAxis,REP_MAXES,NSCA_SOURCE} from '../shared/strength-progress.mjs';
 import {trackingProfile} from '../shared/tracking.mjs';
 import './strength-progress.css';
 const amount=n=>n.toLocaleString(undefined,{maximumFractionDigits:1});
 const localDateInputValue=(date=new Date())=>{const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);return local.toISOString().slice(0,10);};
-export default function StrengthProgress({data,onSaveGoal,onSavePR,onDeletePR,onSession,onAnalytics,onAskAI}){
+export default function StrengthProgress({data,onSaveGoal,onSavePR,onDeletePR,onSession,onAnalytics,onAskAI,viewState}){
  const coach=data.user.role==='coach',library=data.exercises.filter(e=>trackingProfile(e)==='strength');
- const [athlete,setAthlete]=useState(coach?data.athletes[0]?.id||'':data.user.id),[exercise,setExercise]=useState(library[0]?.id||''),[repMax,setRepMax]=useState(1),[now,setNow]=useState(()=>new Date()),[goalOpen,setGoalOpen]=useState(false),[prOpen,setPrOpen]=useState(false),[editingPR,setEditingPR]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [view,update]=useSavedViewState(viewState,{athlete:coach?data.athletes[0]?.id||'':data.user.id,exercise:library[0]?.id||'',repMax:1});
+ const {athlete,exercise,repMax}=view,setAthlete=v=>update('athlete',v),setExercise=v=>update('exercise',v),setRepMax=v=>update('repMax',v);
+ const [now,setNow]=useState(()=>new Date()),[goalOpen,setGoalOpen]=useState(false),[prOpen,setPrOpen]=useState(false),[editingPR,setEditingPR]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  useEffect(()=>{const refresh=()=>setNow(new Date()),timer=setInterval(refresh,60000);document.addEventListener('visibilitychange',refresh);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};},[]);
  const stats=strengthProgress(data.logs,exercise,athlete,data.exercises,data.strengthPRs||[]),window=strengthMonthWindow(now),points=strengthWindowPoints(stats.monthly,window),range=window[0].fullLabel+' – '+window[4].fullLabel;
  const goal=(data.strengthGoals||[]).find(g=>g.athleteId===athlete&&g.exerciseId===exercise&&g.repMax===repMax),axis=strengthAxis(points.map(p=>p.estimates[repMax]),goal?.targetLb),y=v=>185-(v-axis.min)/(axis.max-axis.min)*155,x=m=>52+m*90;

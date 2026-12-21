@@ -1,16 +1,17 @@
 import {CardioProgress,MetconProgress,BenchmarkProgress} from './ConditioningProgress.jsx';
 import SavedBenchmarkPanel from './SavedBenchmarkPanel.jsx';
 import {isCardio} from '../shared/tracking.mjs';
-import React,{useState} from 'react';
+import React from 'react';
+import {useSavedViewState} from './useBackNavigation.jsx';
 import {TrendingUp,Trophy,Activity} from 'lucide-react';
 import {exerciseVolumeStats} from '../shared/volume-stats.mjs';
 import './workout-journal.css';
 const amount=n=>n===null||n===undefined?'—':n.toLocaleString(undefined,{maximumFractionDigits:1});
 const date=d=>new Date(d+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
-export default function ExerciseProgress({data,onSession,onOpenAssignment,onRepeatBenchmark}){
+export default function ExerciseProgress({data,onSession,onOpenAssignment,onRepeatBenchmark,viewState}){
   const coach=data.user.role==='coach';
-  const [athlete,setAthlete]=useState(coach?data.athletes[0]?.id??'':data.user.id),[exercise,setExercise]=useState(data.exercises[0]?.id??''),[unit,setUnit]=useState('lbs');
-  const [mode,setMode]=useState('exercise');
+  const [view,update]=useSavedViewState(viewState,{athlete:coach?data.athletes[0]?.id??'':data.user.id,exercise:data.exercises[0]?.id??'',unit:'lbs',mode:'exercise'});
+  const {athlete,exercise,unit,mode}=view,setAthlete=v=>update('athlete',v),setExercise=v=>update('exercise',v),setUnit=v=>update('unit',v),setMode=v=>update('mode',v);
   const selectedExercise=data.exercises.find(e=>e.id===exercise),cardio=isCardio(selectedExercise);
   const stats=exerciseVolumeStats(data.logs,exercise,athlete,{unit}),recent=stats.sessions.slice(-12),label=unit==='lbs'?'lb':'kg';
   const title=data.exercises.find(e=>e.id===exercise)?.name||'Exercise';

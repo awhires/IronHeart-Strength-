@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 
 test('Load Metcon sets and reps survive coach edit, storage reload and athlete retrieval',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'iron-heart-load-metcon-')),port='4198';
- const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,PORT:port,HOST:'127.0.0.1',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite'),AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,IH_TEST_VISIBILITY_NOW:"2026-10-19T18:00:00Z",PORT:port,HOST:'127.0.0.1',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite'),AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
  let output='';child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);
  t.after(async()=>{if(child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}await rm(dir,{recursive:true,force:true});});
  for(let i=0;i<150&&!output.includes('Iron Heart Strength:');i++)await new Promise(r=>setTimeout(r,50));assert.match(output,/Iron Heart Strength:/);

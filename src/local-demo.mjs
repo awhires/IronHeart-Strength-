@@ -1,8 +1,9 @@
+import {validateAthleteStart,visibleSchedule,safeTimeZone,canViewWeek,athleteAssignmentView,discoverProgramView,assignmentDay,visibilityWeeks,canUseBenchmark} from '../shared/athlete-visibility.mjs';
 import {sessionRecommendations,withAthleteRecommendations} from '../shared/adaptive-prescriptions.mjs';
 import {propagateProgram} from '../shared/program-sync.mjs';
 import {refreshAssignmentRunningPaces} from '../shared/automatic-running-pace.mjs';
 import {prepareStrengthGoal,prepareStrengthPR} from '../shared/strength-progress.mjs';
-import {discoverable,confirmSchedule,proposeSchedule,moveWorkout,weekdayDate} from '../shared/program-schedule.mjs';
+import {scheduleRows,discoverable,confirmSchedule,proposeSchedule,moveWorkout,weekdayDate} from '../shared/program-schedule.mjs';
 import {missingConditioningExercises,missingSingleUnders} from '../shared/conditioning-library.mjs';
 import {recordBlockScores,referencesExercise} from '../shared/workout-blocks.mjs';
 import {missingTrackingExercises} from '../shared/tracking.mjs';
@@ -19,7 +20,7 @@ import {LIBRARY_UPDATE,missingLibraryExercises,missingStrengthProgressExercises}
 const KEY='iron-heart-phone-preview-v1';
 const clone=value=>structuredClone(value);
 const id=()=>crypto.randomUUID();
-function assignment(p,athleteId,startDate){return {id:id(),athleteId,programId:p.id,name:p.name,goal:p.goal,coachNotes:p.coachNotes,progressionInstructions:p.progressionInstructions,aiProvenance:clone(p.aiProvenance),weeks:p.weeks,startDate,repeatable:p.repeatable!==false,benchmarkType:p.benchmarkType||'none',progressionOptions:clone(p.progressionOptions),plan:p.plan?clone(p.plan):Array.from({length:p.weeks},(_,i)=>({week:i+1,sessions:p.sessions.map(s=>({...clone(s),exercises:s.exercises.map(e=>periodize(e,i+1,p.weeks))}))}))};}
+function assignment(p,athleteId,startDate){return {id:id(),athleteId,programId:p.id,name:p.name,goal:p.goal,coachNotes:p.coachNotes,progressionInstructions:p.progressionInstructions,aiProvenance:clone(p.aiProvenance),weeks:p.weeks,visibilityWeeks:visibilityWeeks(p.visibilityWeeks),startDate,repeatable:p.repeatable!==false,benchmarkType:p.benchmarkType||'none',progressionOptions:clone(p.progressionOptions),plan:p.plan?clone(p.plan):Array.from({length:p.weeks},(_,i)=>({week:i+1,sessions:p.sessions.map(s=>({...clone(s),exercises:s.exercises.map(e=>periodize(e,i+1,p.weeks))}))}))};}
 function seed(){
   const templates=clone(programs);
   templates.forEach(p=>p.sessions.forEach(s=>s.exercises.forEach(e=>{e.load=toPounds(e.load);e.increment=toPounds(e.increment);})));
@@ -28,7 +29,7 @@ function seed(){
   const start=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
   return {active:null,coach:{id:'coach',name:'Head Coach',email:'coach@ironheart.demo',role:'coach'},athletes,programs:templates,exercises:clone(exercises),assignments:athletes.map(a=>assignment(templates[0],a.id,start)),logs:[]};
 }
-export function createLocalDemo(storage){
+export function createLocalDemo(storage,{now=()=>new Date()}={}){
   const draftSaves=createDraftSaveService(id);
   return async function request(path,method='GET',body={}){
     const saved=storage.getItem(KEY);
@@ -45,9 +46,12 @@ export function createLocalDemo(storage){
     if(!state.libraryUpdates?.includes('strength-progress-library-v1')){state.exercises.push(...missingStrengthProgressExercises(state.exercises));state.libraryUpdates=[...(state.libraryUpdates||[]),'strength-progress-library-v1'];}
     const b=clone(body),url=new URL(path,'https://preview.local/'),route=url.pathname.slice(1);
     const user=state.active==='coach'?state.coach:state.athletes.find(a=>a.id===state.active);
+    const zone=safeTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const view=a=>{const logs=state.logs.filter(l=>l.athleteId===a.athleteId),enriched=withAthleteRecommendations({assignments:[a],logs,exercises:state.exercises,strengthPRs:state.strengthPRs.filter(p=>p.athleteId===a.athleteId)}).assignments[0];return athleteAssignmentView(enriched,assignmentDay(a,now(a),zone),logs);};
+    const visible=(a,w)=>{if(!canViewWeek(a,w,assignmentDay(a,now(a),zone)))throw Error('This program week is outside your visibility window.');};
     const coach=()=>{if(user?.role!=='coach')throw Error('Open Coach view to make this change.');};
     const owned=key=>{const a=state.assignments.find(a=>a.id===key);if(!a||user.role!=='coach'&&a.athleteId!==user.id)throw Error('Program not found.');return a;};
-    const session=()=>{const a=owned(b.id||b.assignmentId),s=a.plan.find(w=>w.week===b.week)?.sessions[b.session];if(!s)throw Error('Session not found.');return {a,s};};
+    const session=()=>{const a=owned(b.id||b.assignmentId);if(user.role==='athlete')visible(a,b.week);const s=a.plan.find(w=>w.week===b.week)?.sessions[b.session];if(!s)throw Error('Session not found.');return {a,s};};
     const save=(collection,value)=>{const i=state[collection].findIndex(x=>x.id===value.id);if(i<0)state[collection].push(value);else state[collection][i]=value;return value;};
     const refreshPaces=athleteId=>{for(const current of state.assignments.filter(a=>a.athleteId===athleteId)){const result=refreshAssignmentRunningPaces(current,{logs:state.logs,definitions:state.savedBenchmarks,library:state.exercises},state.logs);if(result.changed)save('assignments',result.assignment);}};
     const eraseAthlete=key=>{state.strengthGoals=state.strengthGoals.filter(x=>x.athleteId!==key);state.strengthPRs=state.strengthPRs.filter(x=>x.athleteId!==key);state.athletes=state.athletes.filter(x=>x.id!==key);state.assignments=state.assignments.filter(x=>x.athleteId!==key);state.logs=state.logs.filter(x=>x.athleteId!==key);};
@@ -64,15 +68,18 @@ export function createLocalDemo(storage){
     else if(['login','redeem','invite'].includes(route))throw Error('Live sign-in and invitations require the hosted version. This preview saves only on this phone.');
     else{
       if(!user)throw Error('Choose Coach view or Athlete view.');
-      if(route==='data'){const assignments=state.assignments.filter(a=>user.role==='coach'||a.athleteId===user.id),athleteLogs=user.role==='athlete'?state.logs.filter(l=>l.athleteId===user.id):[];result={user,demo:true,standalone:true,exercises:state.exercises,programs:user.role==='coach'?state.programs:[],discover:user.role==='athlete'?state.programs.filter(p=>discoverable(p,user.id)).map(({discover,...p})=>p):[],athletes:user.role==='coach'?state.athletes:[],assignments,strengthGoals:state.strengthGoals.filter(g=>user.role==='coach'||g.athleteId===user.id),strengthPRs:state.strengthPRs.filter(g=>user.role==='coach'||g.athleteId===user.id),logs:user.role==='coach'?state.logs:athleteLogs,benchmarks:benchmarkDefinitions(user.role==='coach'?state.programs:[],assignments),savedBenchmarks:state.savedBenchmarks.filter(x=>user.role==='coach'?x.coachId===user.id:assignments.some(a=>a.programId===x.programId)||athleteLogs.some(l=>l.benchmarkId===x.id))};}
+      if(route==='data'){const assignments=state.assignments.filter(a=>user.role==='coach'||a.athleteId===user.id),visibleAssignments=user.role==='coach'?assignments:assignments.map(view),athleteLogs=user.role==='athlete'?state.logs.filter(l=>l.athleteId===user.id):[];result={user,demo:true,standalone:true,exercises:state.exercises,programs:user.role==='coach'?state.programs:[],discover:user.role==='athlete'?state.programs.filter(p=>discoverable(p,user.id)).map(discoverProgramView):[],athletes:user.role==='coach'?state.athletes:[],assignments:visibleAssignments,strengthGoals:state.strengthGoals.filter(g=>user.role==='coach'||g.athleteId===user.id),strengthPRs:state.strengthPRs.filter(g=>user.role==='coach'||g.athleteId===user.id),logs:user.role==='coach'?state.logs:athleteLogs,benchmarks:benchmarkDefinitions(user.role==='coach'?state.programs:[],visibleAssignments),savedBenchmarks:state.savedBenchmarks.filter(x=>user.role==='coach'?x.coachId===user.id:athleteLogs.some(l=>l.benchmarkId===x.id)||assignments.some(a=>canUseBenchmark(a,x,assignmentDay(a,now(a),zone),athleteLogs)))};}
       else if(route==='benchmarks'&&method==='POST'){coach();const program=state.programs.find(p=>p.id===b.programId);if(!program)throw Error('Program not found.');result=save('savedBenchmarks',prepareBenchmark(b,program,state.exercises,{id:id(),coachId:user.id,createdAt:new Date().toISOString()}));}
-      else if(route==='ask-ai'&&method==='POST'){const athleteId=user.role==='coach'?b.athleteId:user.id;if(!state.athletes.some(a=>a.id===athleteId))throw Error('Choose an athlete to ask about.');result=analyzeTrainingQuestion({question:b.question,logs:state.logs.filter(l=>l.athleteId===athleteId),library:state.exercises,assignments:state.assignments.filter(a=>a.athleteId===athleteId),timeZone:b.timeZone||'UTC'});}
+      else if(route==='ask-ai'&&method==='POST'){const athleteId=user.role==='coach'?b.athleteId:user.id;if(!state.athletes.some(a=>a.id===athleteId))throw Error('Choose an athlete to ask about.');result=analyzeTrainingQuestion({question:b.question,logs:state.logs.filter(l=>l.athleteId===athleteId),library:state.exercises,assignments:state.assignments.filter(a=>a.athleteId===athleteId).map(a=>user.role==='coach'?a:view(a)),timeZone:b.timeZone||'UTC'});}
       else if(route==='strength-goal'&&method==='POST'){const athleteId=b.athleteId||user.id;if(user.role!=='coach'&&athleteId!==user.id)throw Error('Access denied.');if(!state.athletes.some(a=>a.id===athleteId))throw Error('Athlete not found.');result=save('strengthGoals',prepareStrengthGoal(b,state.exercises,athleteId));}
       else if(route==='strength-pr'&&method==='POST'){if(user.role!=='athlete')throw Error('Athlete access required.');const previous=b.id&&state.strengthPRs.find(p=>p.id===b.id);if(b.id&&previous?.athleteId!==user.id)throw Error('Manual PR not found.');result=save('strengthPRs',prepareStrengthPR(b,state.exercises,user.id));}
       else if(['enrollment-preview','enroll'].includes(route)&&method==='POST'){
-        if(user.role!=='athlete')throw Error('Athlete access required.');let a;if(b.assignmentId)a=owned(b.assignmentId);else{const p=state.programs.find(p=>p.id===b.programId);if(!p||!discoverable(p,user.id))throw Error('Program unavailable.');if(route==='enroll'&&state.assignments.some(x=>x.athleteId===user.id&&x.programId===p.id))throw Error('This program is already in My Programs.');a={...assignment(p,user.id,b.startDate),description:p.description,modality:p.modality,level:p.level,enrollment:{source:'discover',status:'pending'}};}result=route==='enrollment-preview'?proposeSchedule(a,b):save('assignments',refreshAssignmentRunningPaces(confirmSchedule(a,b,state.logs),{logs:state.logs,definitions:state.savedBenchmarks,library:state.exercises},state.logs).assignment);
+        if(user.role!=='athlete')throw Error('Athlete access required.');let a;if(b.assignmentId)a=owned(b.assignmentId);else{const p=state.programs.find(p=>p.id===b.programId);if(!p||!discoverable(p,user.id))throw Error('Program unavailable.');if(state.assignments.some(x=>x.athleteId===user.id&&x.programId===p.id))throw Error('This program is already in My Programs.');a={...assignment(p,user.id,b.startDate),description:p.description,modality:p.modality,level:p.level,enrollment:{source:'discover',status:'pending'}};}
+        const today=assignmentDay(a,now(a),zone);
+        validateAthleteStart(b.assignmentId?a:null,b.startDate,today);
+        result=route==='enrollment-preview'?visibleSchedule(a,proposeSchedule(a,b),today):save('assignments',refreshAssignmentRunningPaces(confirmSchedule(a,b,state.logs),{logs:state.logs,definitions:state.savedBenchmarks,library:state.exercises},state.logs).assignment);
       }
-      else if(route==='move-workout'&&method==='POST'){const a=owned(b.id);result=save('assignments',moveWorkout(a,b,state.logs));}
+      else if(route==='move-workout'&&method==='POST'){const a=owned(b.id);if(user.role==='athlete')visible(a,b.week);result=save('assignments',moveWorkout(a,b,state.logs));}
       else if(route==='ai/status'){coach();result={available:false,provider:null,model:null,debug:false,reason:'Live AI generation needs your computer backend or a hosted Iron Heart server. Connect in Account & settings. This device-only preview never stores an AI key.'};}
       else if(route==='ai/workout-scan'){throw Error('Connect to your Iron Heart computer server in Account & settings to scan a workout. Nothing has been saved.');}
       else if(route==='ai/program-draft'){coach();throw Error('Live AI generation needs your computer backend or a hosted Iron Heart server. Connect in Account & settings. No program was changed or saved.');}
@@ -102,7 +109,9 @@ export function createLocalDemo(storage){
         if(!p||!state.athletes.some(a=>a.id===b.athleteId)||!/^\d{4}-\d{2}-\d{2}$/.test(b.startDate))throw Error('Choose a program, athlete, and start date.');
         const a={...assignment(p,b.athleteId,b.startDate),description:p.description,modality:p.modality,level:p.level};if(b.requireSetup===true||b.requireSetup==='on')a.enrollment={source:'coach',status:'pending'};result=save('assignments',refreshAssignmentRunningPaces(a,{logs:state.logs,definitions:state.savedBenchmarks,library:state.exercises},state.logs).assignment);
       }else if(route==='repeat-program'&&method==='POST'){
-        if(user.role!=='athlete')throw Error('Athlete access required.');const source=state.assignments.find(a=>a.id===b.assignmentId&&a.athleteId===user.id);if(!source)throw Error('Program not found.');if(state.assignments.some(a=>a.athleteId===user.id&&a.programId===source.programId&&a.id!==source.id&&!completedProgram(a,state.logs)))throw Error('This athlete already has an active attempt of this program. Finish it before starting another.');const next=repeatProgramInstance(source,{id:id(),startDate:b.startDate},state.logs);const dates=new Set(next.plan.flatMap(w=>w.sessions.map(s=>s.day)));for(const other of state.assignments.filter(a=>a.athleteId===user.id&&a.id!==source.id&&!completedProgram(a,state.logs)))if(other.plan.some(w=>w.sessions.some(s=>dates.has(s.day))))throw Error('Repeating this program may overlap another active schedule. Choose a different start date or adjust the other program.');result=save('assignments',next);
+        if(user.role!=='athlete')throw Error('Athlete access required.');const source=state.assignments.find(a=>a.id===b.assignmentId&&a.athleteId===user.id);if(!source)throw Error('Program not found.');if(state.assignments.some(a=>a.athleteId===user.id&&a.programId===source.programId&&a.id!==source.id&&!completedProgram(a,state.logs)))throw Error('This athlete already has an active attempt of this program. Finish it before starting another.');validateAthleteStart(null,b.startDate,assignmentDay(source,now(source),zone));const next=repeatProgramInstance(source,{id:id(),startDate:b.startDate},state.logs);
+        if(source.schedule)next.schedule=proposeSchedule(next,{startDate:b.startDate,availableDays:source.schedule.availableDays||[0,1,2,3,4,5,6],preferences:source.schedule.preferences||{}});
+        const dates=new Set(scheduleRows(next).map(r=>r.date));for(const other of state.assignments.filter(a=>a.athleteId===user.id&&a.id!==source.id&&!completedProgram(a,state.logs)))if(scheduleRows(other).some(r=>dates.has(r.date)))throw Error('Repeating this program may overlap another active schedule. Choose a different start date or adjust the other program.');result=save('assignments',next);
       }else if(['assignment','reschedule','session-status'].includes(route)){
         coach();const {a,s}=session();
         if(route==='assignment'){Object.assign(s,prepareSession({...s,exercises:b.exercises,...(b.blocks!==undefined?{blocks:b.blocks}:{})},state.exercises));s.prescriptionRevision=(s.prescriptionRevision||0)+1;refreshPaces(a.athleteId);}
@@ -113,7 +122,7 @@ export function createLocalDemo(storage){
         if(user.role!=='athlete')throw Error('Open Athlete view to journal a workout.');
         if(b.repeatOfLogId&&!state.logs.some(l=>l.id===b.repeatOfLogId&&l.athleteId===user.id))throw Error('Original workout was not found.');
         const benchmark=b.benchmarkId&&state.savedBenchmarks.find(x=>x.id===b.benchmarkId);
-        if(b.benchmarkId&&(!benchmark||!state.assignments.some(a=>a.athleteId===user.id&&a.programId===benchmark.programId)))throw Error('Benchmark is not available to this athlete.');
+        if(b.benchmarkId&&(!benchmark||!state.assignments.some(a=>a.athleteId===user.id&&canUseBenchmark(a,benchmark,assignmentDay(a,now(a),zone),state.logs))))throw Error('Benchmark is not available to this athlete.');
         const attemptId=b.repeatAttemptId||b.benchmarkAttemptId;
         if(b.repeatAttemptId&&!b.repeatOfLogId||b.benchmarkId&&!attemptId||attemptId&&(typeof attemptId!=='string'||!/^[\w-]{16,100}$/.test(attemptId)))throw Error('Invalid workout attempt ID.');
         const attemptPayload=attemptId?JSON.stringify(b):null;
@@ -155,6 +164,7 @@ export function createLocalDemo(storage){
     // Persist before acknowledging success; quota failures leave the prior state intact.
     if(receiptKey&&['log','tracker'].includes(route)&&method==='POST'){state.workoutReceipts={...(state.workoutReceipts||{}),[receiptKey]:{id:result.id,payload:JSON.stringify({route,b})}};}
     storage.setItem(KEY,JSON.stringify(state));
-    return route==='data'?withAthleteRecommendations(normalizeData(result)):clone(programSync?{...result,sync:programSync}:result);
+    if(user?.role==='athlete'&&['enroll','repeat-program','move-workout'].includes(route))result=view(result);
+    return route==='data'?(user.role==='coach'?withAthleteRecommendations(normalizeData(result)):normalizeData(result)):clone(programSync?{...result,sync:programSync}:result);
   };
 }

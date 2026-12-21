@@ -8,7 +8,7 @@ import {prepareProgram,newPrescription,recordPerformance} from '../shared/prescr
 import {prepareTrackerWorkout} from '../shared/workout-tracker.mjs';
 import {trackingExercises,setSummary,trackingProfile} from '../shared/tracking.mjs';
 import {exercises} from '../server/seed.mjs';
-import {createLocalDemo} from '../src/local-demo.mjs';
+import {createLocalDemo} from './helpers/local-demo-clock.mjs';
 const library=[...exercises,...trackingExercises];
 const erg=trackingExercises.find(e=>e.id==='rowerg');
 const m={name:'Annie',scoreType:'For Time',repScheme:[50,40,30,20,10],movements:[{exerciseId:'bench',reps:10,load:135,loadUnit:'lbs'}],notes:''};

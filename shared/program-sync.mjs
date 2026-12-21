@@ -66,7 +66,7 @@ function syncWeek(week,before,after,assignment,logs,oldOptions,newOptions,summar
  }
 }
 
-const metadataFields=['name','goal','weeks','description','modality','level','coachNotes','progressionInstructions','aiProvenance'];
+const metadataFields=['name','goal','weeks','description','modality','level','coachNotes','progressionInstructions','aiProvenance','visibilityWeeks'];
 function syncMetadata(assignment,program){if(!program)return;for(const field of metadataFields)if(Object.hasOwn(program,field))assignment[field]=structuredClone(program[field]);}
 
 export function propagateProgram(assignment,oldPlan,newPlan,logs=[],oldOptions=assignment.progressionOptions,newOptions=oldOptions,oldProgram=null,newProgram=null){

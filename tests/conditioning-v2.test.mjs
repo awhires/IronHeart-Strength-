@@ -15,7 +15,7 @@ import {createFixture} from '../shared/ai/fixtures.mjs';
 import {validateDraft,validateDraftStructure} from '../shared/ai/validate.mjs';
 import {approveReview,createReview,editReview,isApproved} from '../shared/ai/draft-state.mjs';
 import {toIronHeartProgram} from '../shared/ai/convert.mjs';
-import {createLocalDemo} from '../src/local-demo.mjs';
+import {createLocalDemo} from './helpers/local-demo-clock.mjs';
 import {createWorkoutOutbox} from '../shared/workout-outbox.mjs';
 import {openStore} from '../server/store.mjs';
 import {workoutReceipts} from '../server/workout-receipts.mjs';

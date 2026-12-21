@@ -11,6 +11,7 @@ export const sessionKey=(week,index)=>`${week}:${index}`;
 export function modalityOf(p){if(MODALITIES.includes(p.modality))return p.modality;const sessions=p.plan?.flatMap(w=>w.sessions)||p.sessions||[];const types=new Set(sessions.flatMap(s=>[...(s.blocks||[]).map(b=>b.type==='Metcon'?'metcon':b.type==='Cardio'?'cardio':'strength'),...(s.exercises||[]).map(e=>e.trackingType==='running'?'running':e.trackingType&&e.trackingType!=='strength'?'cardio':'strength')]));if(types.size>1)return 'hybrid';return types.has('running')?'running':types.has('metcon')||types.has('cardio')?'metcon':'strength';}
 export function discoverable(p,athleteId){return p.discover?.enabled===true&&(!p.discover.athleteIds?.length||p.discover.athleteIds.includes(athleteId));}
 export function validateProgramMetadata(p){
+ if(p.visibilityWeeks!==undefined&&(!Number.isInteger(p.visibilityWeeks)||p.visibilityWeeks<1||p.visibilityWeeks>12))throw Error('Athlete visibility must be 1–12 weeks.');
  if(p.modality!==undefined&&!MODALITIES.includes(p.modality))throw Error('Choose a supported program modality.');
  if(p.level!==undefined&&(typeof p.level!=='string'||p.level.length>100))throw Error('Invalid program level.');
  if(p.discover!==undefined&&(typeof p.discover?.enabled!=='boolean'||!Array.isArray(p.discover.athleteIds)||p.discover.athleteIds.length>100||p.discover.athleteIds.some(id=>typeof id!=='string'||!id||id.length>200)))throw Error('Choose valid Discover availability.');

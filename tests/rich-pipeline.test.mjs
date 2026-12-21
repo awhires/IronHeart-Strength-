@@ -22,7 +22,7 @@ async function exercisePipeline(api){
   assert.deepEqual(assigned.plan,plan);assert.equal(assigned.coachNotes,manual.coachNotes);
   await api('demo','POST',{role:'athlete',native:true});
   await assert.rejects(api('ai/approve','POST',{}));
-  const assignedForAthlete=(await api('data')).assignments.find(a=>a.id===assigned.id);assert.deepEqual(assignedForAthlete.plan,plan);
+  const assignedForAthlete=(await api('data')).assignments.find(a=>a.id===assigned.id);assert.deepEqual(assignedForAthlete.plan,plan.map(w=>w.week<=2?w:{week:w.week,sessions:[]}));
   const payload={assignmentId:assigned.id,week:1,session:0,readiness:4,pain:false,notes:'Actual results',exercises:items.map(e=>({exerciseId:e.exerciseId,sets:Array.from({length:e.sets},()=>({load:e.loadMode==='bodyweight'?0:e.loadUnit==='kg'?70:155,loadUnit:e.loadUnit,reps:4,rpe:e.effortMode==='rpe'?8:null}))}))};
   const log=await api('log','POST',payload);assert.deepEqual(log.exercises.map(e=>e.target),items);assert.equal(log.exercises[0].sets[0].load,155);assert.equal(log.exercises[0].target.load,null);
   await api('demo','POST',{role:'coach',native:true});
@@ -55,7 +55,7 @@ async function exercisePipeline(api){
 }
 
 test('phone rich prescription persistence, assignments, history and approved AI save pipeline',async()=>{
-  const values=new Map(),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)},api=createLocalDemo(storage);
+  const values=new Map(),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)},api=createLocalDemo(storage,{now:()=>new Date('2026-10-05T18:00:00Z')});
   await api('demo','POST',{role:'coach'});
   const before=storage.getItem('iron-heart-phone-preview-v1');await api('data');assert.equal(storage.getItem('iron-heart-phone-preview-v1'),before);
   await exercisePipeline(api);
@@ -64,7 +64,7 @@ test('phone rich prescription persistence, assignments, history and approved AI 
 
 test('live SQLite rich prescription persistence, assignments, history and approved AI save pipeline',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'iron-heart-rich-')),dbPath=join(dir,'test.sqlite');
-  const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,PORT:'4187',DEMO_MODE:'true',DB_PATH:dbPath},stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,IH_TEST_VISIBILITY_NOW:"2026-10-05T18:00:00Z",PORT:'4187',DEMO_MODE:'true',DB_PATH:dbPath},stdio:['ignore','pipe','pipe']});
   let output='';child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);
   t.after(async()=>{if(child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}assert.ok(resolve(dir).startsWith(resolve(tmpdir())+sep));await rm(dir,{recursive:true,force:true});});
   for(let i=0;i<100&&!output.includes('Iron Heart Strength:');i++)await new Promise(r=>setTimeout(r,50));assert.ok(output.includes('Iron Heart Strength:'),output);

@@ -5,7 +5,7 @@ import {movementPrescription} from '../shared/movement-prescriptions.mjs';
 import {trackingProfile,setSummary} from '../shared/tracking.mjs';
 import {prescriptionText,recordPerformance,normalizeData,prepareSession} from '../shared/prescriptions.mjs';
 import {generateBlock,supportsLoadProgression,supportsCoachProgression,recommend} from '../server/progression.mjs';
-import {createLocalDemo} from '../src/local-demo.mjs';
+import {createLocalDemo} from './helpers/local-demo-clock.mjs';
 const scheduled=[{a:{id:'a',athleteId:'one'},w:1,si:0,key:'2026-12-31',s:{name:'Strength',exercises:[]}}];
 test('calendar merges by athlete and session, uses actual date, retains independent same-name workouts',()=>{
  const logs=[{id:'1',athleteId:'one',assignmentId:'a',week:1,session:0,workoutDate:'2027-01-01'}, {id:'2',athleteId:'one',source:'tracker',sessionName:'Strength',workoutDate:'2027-01-01'}, {id:'3',athleteId:'other',assignmentId:'a',week:1,session:0,workoutDate:'2027-01-01'}];

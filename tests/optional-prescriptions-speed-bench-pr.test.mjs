@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createLocalDemo} from '../src/local-demo.mjs';
+import {createLocalDemo} from './helpers/local-demo-clock.mjs';
 import {exercises as baseExercises} from '../server/seed.mjs';
 import {missingTrackingExercises} from '../shared/tracking.mjs';
 import {missingConditioningExercises} from '../shared/conditioning-library.mjs';

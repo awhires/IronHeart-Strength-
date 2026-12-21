@@ -11,14 +11,14 @@ import {newPrescription} from '../../shared/prescriptions.mjs';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 
 test('coach program editor Save reaches both existing athletes on reopened mobile Training screens',async t=>{
- const dir=await mkdtemp(join(tmpdir(),'ih-live-sync-browser-')),base='http://127.0.0.1:4227',server=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,PORT:'4227',HOST:'127.0.0.1',DB_PATH:join(dir,'test.sqlite'),DEMO_MODE:'true',AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});let output='',browser;server.stdout.on('data',c=>output+=c);server.stderr.on('data',c=>output+=c);
+ const dir=await mkdtemp(join(tmpdir(),'ih-live-sync-browser-')),base='http://127.0.0.1:4227',server=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,IH_TEST_VISIBILITY_NOW:"2026-10-05T18:00:00Z",PORT:'4227',HOST:'127.0.0.1',DB_PATH:join(dir,'test.sqlite'),DEMO_MODE:'true',AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});let output='',browser;server.stdout.on('data',c=>output+=c);server.stderr.on('data',c=>output+=c);
  t.after(async()=>{await browser?.close();if(server.exitCode===null){const done=once(server,'exit');server.kill();await done;}await rm(dir,{recursive:true,force:true});});for(let i=0;i<150&&!output.includes('Iron Heart Strength:');i++)await new Promise(r=>setTimeout(r,50));assert.match(output,/Iron Heart Strength:/);
  browser=await chromium.launch({headless:true,...(process.env.BROWSER_EXECUTABLE?{executablePath:process.env.BROWSER_EXECUTABLE}:{})});
  const apiContext=await browser.newContext(),apiPage=await apiContext.newPage(),apiReq=apiPage.request;const coachLogin=await apiReq.post(base+'/api/demo',{data:{role:'coach',native:true}}),coachToken=(await coachLogin.json()).token;const req=(path,method='GET',data,token=coachToken)=>apiReq.fetch(`${base}/api/${path}`,{method,headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},...(data?{data}:{})});const coachData=await(await req('data')).json();
  const athletes=[];for(const [i,name] of ['Browser Sync A','Browser Sync B'].entries()){const email=`browser-sync-${i}@example.test`,created=await req('athletes','POST',{name,email,sport:'Strength'});assert.equal(created.status(),200,await created.text());const details=await created.json(),joined=await apiReq.post(base+'/api/redeem',{data:{code:details.code,password:'strong-test-password-123',native:true}});assert.equal(joined.status(),200);const login=await joined.json();athletes.push({name,email,password:'strong-test-password-123',id:login.user.id,token:login.token});}
  const exercise=(id,reps=5)=>({...newPrescription(id),sets:3,reps,loadMode:'athlete_selected',effortMode:'rpe',rpe:7});
  const makePlan=weeks=>Array.from({length:weeks},(_,i)=>({week:i+1,sessions:[{name:`Upper ${i+1}`,day:1,exercises:[exercise('bench'),exercise('lat-pulldown')]},{name:`Lower ${i+1}`,day:3,exercises:[exercise('squat')]}]}));
- const initial=coachData.programs[0];const programResult=await req('programs','POST',{...initial,id:undefined,name:'Browser live sync program',goal:'Strength',weeks:4,description:'Four week start',plan:makePlan(4)});assert.equal(programResult.status(),200);const program=await programResult.json(),assignments=[];
+ const initial=coachData.programs[0];const programResult=await req('programs','POST',{...initial,id:undefined,name:'Browser live sync program',goal:'Strength',weeks:4,visibilityWeeks:6,description:'Four week start',plan:makePlan(4)});assert.equal(programResult.status(),200);const program=await programResult.json(),assignments=[];
  for(const athlete of athletes){const assigned=await req('assign','POST',{programId:program.id,athleteId:athlete.id,startDate:'2026-10-05',requireSetup:true});assert.equal(assigned.status(),200);const a=await assigned.json(),started=await req('enroll','POST',{assignmentId:a.id,startDate:'2026-10-05',availableDays:[1,3],preferences:{}},athlete.token);assert.equal(started.status(),200,await started.text());assignments.push(await started.json());}
  // Set an athlete-specific field on one future session; the subsequent master
  // change must preserve that field while applying unrelated edits around it.
@@ -59,6 +59,10 @@ test('coach program editor Save reaches both existing athletes on reopened mobil
   // so verify the entry remains until the athlete closes the form, then use
   // actual navigation back to Training to retrieve the current snapshot.
   assert.equal(await load.inputValue(),i===0?'177':'179');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.keyboard.press('Escape');
+  assert.equal(await load.inputValue(),i===0?'177':'179','canceling navigation preserves the entered load');
+  page.once('dialog',dialog=>dialog.accept());
   await page.keyboard.press('Escape');
   // Return to Training through actual app navigation; no synthetic DOM focus
   // or visibility events. Then open the saved program again from its details.

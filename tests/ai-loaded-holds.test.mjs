@@ -9,7 +9,7 @@ import {createFixture} from '../shared/ai/fixtures.mjs';
 import {validateDraft,validateDraftStructure} from '../shared/ai/validate.mjs';
 import {approveReview,createReview} from '../shared/ai/draft-state.mjs';
 import {toIronHeartProgram} from '../shared/ai/convert.mjs';
-import {createLocalDemo} from '../src/local-demo.mjs';
+import {createLocalDemo} from './helpers/local-demo-clock.mjs';
 import {LOAD_MODE as L} from '../shared/ai/contract.mjs';
 import {loadModePatch} from '../shared/load-methods.mjs';
 

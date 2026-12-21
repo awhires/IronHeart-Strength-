@@ -8,7 +8,7 @@ import {once} from 'node:events';
 
 test('coach and athlete lifecycle, authorization, calendar, deletion and redo',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'iron-heart-test-'));
-  const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,PORT:'4185',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,IH_TEST_VISIBILITY_NOW:"2026-10-05T18:00:00Z",PORT:'4185',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite')},stdio:['ignore','pipe','pipe']});
   let output='';child.stdout.on('data',c=>output+=c);child.stderr.on('data',c=>output+=c);
   t.after(async()=>{const exit=once(child,'exit');child.kill();await exit;await rm(dir,{recursive:true,force:true});});
   for(let i=0;i<100&&!output.includes('Iron Heart Strength:');i++)await new Promise(r=>setTimeout(r,50));

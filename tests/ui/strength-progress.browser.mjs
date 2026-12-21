@@ -9,7 +9,7 @@ import {join} from 'node:path';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 test('compact Goals & Progress: estimates, disclosures, goals, calendar and navigation clearance',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'ih-strength-ui-'));
- const server=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,PORT:'4214',HOST:'127.0.0.1',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite'),AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
+ const server=spawn(process.execPath,['server/index.mjs','--test-server'],{env:{...process.env,IH_TEST_VISIBILITY_NOW:"2026-10-15T18:00:00Z",PORT:'4214',HOST:'127.0.0.1',DEMO_MODE:'true',DB_PATH:join(dir,'test.sqlite'),AI_ENABLED:'false'},stdio:['ignore','pipe','pipe']});
  let output='',browser;server.stdout.on('data',c=>output+=c);server.stderr.on('data',c=>output+=c);
  t.after(async()=>{await browser?.close();if(server.exitCode===null){const done=once(server,'exit');server.kill();await done;}await rm(dir,{recursive:true,force:true});});
  for(let i=0;i<150&&!output.includes('Iron Heart Strength:');i++)await new Promise(r=>setTimeout(r,50));assert.match(output,/Iron Heart Strength:/);

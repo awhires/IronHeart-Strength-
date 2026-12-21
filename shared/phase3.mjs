@@ -101,7 +101,8 @@ export function repeatProgramInstance(assignment,{id,startDate,startedAt=new Dat
   if(assignment.repeatable===false)throw Error('Your coach has not enabled repeating this program.');
   if(typeof startDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!Number.isFinite(Date.parse(`${startDate}T00:00:00Z`)))throw Error('Choose a valid start date.');
   const plan=structuredClone(assignment.plan).map(w=>({...w,sessions:w.sessions.map(s=>({...s,prescriptionRevision:0,cancelled:false}))}));
-  return {...structuredClone(assignment),id,startDate,plan,instanceNumber:(assignment.instanceNumber||1)+1,repeatOfAssignmentId:assignment.id,repeatStartedAt:startedAt,enrollment:{...(assignment.enrollment||{}),status:'active'}};
+  const {schedule,recommendations,...source}=structuredClone(assignment);
+  return {...source,id,startDate,plan,instanceNumber:(assignment.instanceNumber||1)+1,repeatOfAssignmentId:assignment.id,repeatStartedAt:startedAt,enrollment:{...(assignment.enrollment||{}),status:'active'}};
 }
 
 export function repeatWorkoutDraft(log,exercises){

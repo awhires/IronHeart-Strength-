@@ -338,3 +338,6 @@ input:focus,select:focus,textarea:focus{
  .running-pace-row>strong{font-size:12px}
 }
 .running-assessment-date{display:grid;gap:2px}.running-assessment-date>span{color:#9eabb5;font-size:9px}
+
+.screen-back{flex-shrink:0;margin-right:8px}
+@media(max-width:900px){.athlete-shell .topbar .screen-back{margin-right:4px}.athlete-shell .topbar:has(.screen-back) .athlete-mobile-brand .brand{width:170px}.athlete-shell .topbar:has(.screen-back) .athlete-mobile-brand .brand-wordmark{width:130px}}

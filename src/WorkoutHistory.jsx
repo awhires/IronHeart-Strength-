@@ -13,8 +13,9 @@ export function historyCategories(log,library){
  if(log.blockResults?.length||log.blocks?.some(b=>b.type==='Metcon'))types.add('Metcon');
  return [...types];
 }
-export default function WorkoutHistory({logs,exercises,onOpen}){
- const [search,setSearch]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[category,setCategory]=useState('All');
+export default function WorkoutHistory({logs,exercises,onOpen,viewState}){
+ const [search,setSearch]=useState(viewState?.current?.search||''),[from,setFrom]=useState(viewState?.current?.from||''),[to,setTo]=useState(viewState?.current?.to||''),[category,setCategory]=useState(viewState?.current?.category||'All');
+ if(viewState)viewState.current={search,from,to,category};
  const groups=useMemo(()=>{
   const rows=logs.map(log=>({log,date:workoutDate(log),categories:historyCategories(log,exercises)}))
    .filter(({log,date,categories})=>(!from||date&&date>=from)&&(!to||date&&date<=to)&&(category==='All'||categories.includes(category))&&
