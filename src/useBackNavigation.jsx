@@ -14,7 +14,8 @@ export function useBackNavigation(onBack){
   const previousRestoration=window.history.scrollRestoration;window.history.scrollRestoration='manual';
   const arm=()=>window.history.pushState({...window.history.state,ironHeartBack:true},'',window.location.href);
   if(!window.history.state?.ironHeartBack)arm();
-  const pop=()=>{if(latest.current()){arm();}else{window.history.back();}};
+  // Opening a signup fragment in an existing tab also fires popstate in WebKit.
+  const pop=()=>{if(window.location.hash.startsWith('#invite='))return;if(latest.current()){arm();}else{window.history.back();}};
   window.addEventListener('popstate',pop);
   return()=>{window.removeEventListener('popstate',pop);window.history.scrollRestoration=previousRestoration;};
  },[]);

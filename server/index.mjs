@@ -1,4 +1,4 @@
-import {privateBeta} from './private-beta.mjs';
+import {privateBeta,invitationToken} from './private-beta.mjs';
 import {createExternalDraftInbox,INBOX_MAX_BYTES} from './external-drafts.mjs';
 import {sessionRecommendations,withAthleteRecommendations} from '../shared/adaptive-prescriptions.mjs';
 import {propagateProgram} from '../shared/program-sync.mjs';
@@ -118,12 +118,20 @@ const server=http.createServer(async(req,res)=>{
       const u=login.includes('@')?db.prepare('SELECT * FROM users WHERE email=?').get(login):
         db.prepare('SELECT u.* FROM users u JOIN beta_members m ON u.id=m.athlete WHERE m.username=?').get(login);
       if(!str(b.password,1,200)||!u||!verifyPassword(b.password,u.password))fail(401,'Email or password is incorrect.');result=session(res,u,b.native===true);
+    }else if(route==='/api/beta/validate'&&req.method==='POST'&&betaEnabled){
+      limit(req,'link-validation');result=beta.preview(b?.token);
     }else if(route==='/api/beta/signup'&&req.method==='POST'&&betaEnabled){
       limit(req,'registration');result=session(res,beta.register(b),false);
     }else if(route==='/api/demo'&&req.method==='POST'){
       if(!demo)fail(404,'Not found');limit(req);const u=db.prepare('SELECT * FROM users WHERE id=?').get(b.role==='athlete'?'jordan':'coach');result=session(res,u,b.native===true);
     }else if(route==='/api/redeem'&&req.method==='POST'){
-      limit(req);const inv=db.prepare('SELECT * FROM invites WHERE token=? AND expires>?').get(tokenHash(String(b.code||'')),Date.now());
+      limit(req);
+      const submitted=invitationToken(b.code);
+      const inv=db.prepare('SELECT * FROM invites WHERE token=? AND expires>?').get(submitted,Date.now());
+      if(!inv&&betaEnabled&&beta.active(submitted)){
+        res.writeHead(400);
+        return res.end(JSON.stringify({code:'BETA_SIGNUP_REQUIRED',error:'This is a private beta invitation. Choose Sign Up on the website with the email your coach invited.'}));
+      }
       if(!inv)fail(400,'Invitation is invalid or expired.');if(!str(b.password,12,200))fail(400,'Choose a password of at least 12 characters.');
       db.prepare('UPDATE users SET password=? WHERE id=?').run(hashPassword(b.password),inv.user_id);db.prepare('DELETE FROM invites WHERE user_id=?').run(inv.user_id);db.prepare('DELETE FROM sessions WHERE user_id=?').run(inv.user_id);result=session(res,db.prepare('SELECT * FROM users WHERE id=?').get(inv.user_id),b.native===true);
     }else{
@@ -144,7 +152,14 @@ const server=http.createServer(async(req,res)=>{
       };
       const requireVisible=(a,w)=>{if(u.role!=='coach'&&!canViewWeek(a,w,dayFor(a)))fail(403,'This program week is outside your visibility window.');};
       const owned=id=>{const a=get('assignment',id);if(!a)fail(404,'Program not found.');if(!permitted(a.athleteId))fail(403,'This program belongs to another athlete.');return a;};
-      if(route==='/api/beta/invite'&&req.method==='POST'){
+      if(route==='/api/beta/links'||route==='/api/beta/revoke'){
+        if(!betaCoach(u))fail(403,'Private beta coach access required.');
+        if(route==='/api/beta/links'&&req.method==='GET')result=beta.list(u.id);
+        else if(req.method==='POST'){
+          limit(req,'manage-links');
+          result=route==='/api/beta/revoke'?beta.revoke(u.id,b?.id):beta.invite(u.id,b?.email,true);
+        }else fail(405,'Method not allowed.');
+      }else if(route==='/api/beta/invite'&&req.method==='POST'){
         if(!betaCoach(u))fail(403,'Private beta coach access required.');
         limit(req);result=beta.invite(u.id,b.email);
       }
