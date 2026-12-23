@@ -73,7 +73,7 @@ export function createGenerationJobs({db,staged,config=generationConfig(),librar
   function create(coachId,input,requestKey){
     if(!keyValid(requestKey))throw error('INVALID_IDEMPOTENCY_KEY','Use a unique 8–128 character Idempotency-Key.',400);
     const exerciseLibrary=library(),validated=validateGenerationInput(input,exerciseLibrary);
-    if(validated.athleteId&&!athleteFor(validated.athleteId))throw error('INVALID_REQUEST','The selected athlete is unavailable.',400);
+    if(validated.athleteId&&!athleteFor(validated.athleteId,coachId))throw error('INVALID_REQUEST','The selected athlete is unavailable.',400);
     const hash=createHash('sha256').update(JSON.stringify(validated)).digest('hex');
     return tx(()=>{
       const prior=parsed(db.prepare('SELECT * FROM ai_generation_jobs WHERE coach_id=? AND request_key=?').get(coachId,requestKey));
@@ -126,7 +126,7 @@ export function createGenerationJobs({db,staged,config=generationConfig(),librar
     if(signal?.aborted)onDisconnect();else signal?.addEventListener('abort',onDisconnect,{once:true});
     controllers.set(id,controller);
     try{
-      const input=claim.body.input,athlete=input.athleteId?athleteFor(input.athleteId):null;
+      const input=claim.body.input,athlete=input.athleteId?athleteFor(input.athleteId,coachId):null;
       const ctx={coachId,library:exerciseLibrary,athlete,signal:controller.signal};
       const result=claim.stage==='outline'?await staged.generateOutline(input,ctx):await staged.generateWeek(input,{...ctx,outline:claim.body.outline,previousWeeks:claim.body.weeks.slice(0,claim.week-1),week:claim.week});
       tx(()=>{

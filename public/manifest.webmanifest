@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Iron Heart Strength",
+  "short_name": "Iron Heart",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#090b0d",
+  "theme_color": "#090b0d",
+  "icons": [
+    {
+      "src": "/iron-heart-logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ]
+}
